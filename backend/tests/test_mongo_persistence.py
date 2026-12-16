@@ -212,3 +212,113 @@ finally:
         assert result.returncode == 0, result.stdout + result.stderr
     finally:
         mongo.close()
+
+
+def test_batch_two_assistant_optimization_and_reports_are_persisted_in_mongodb():
+    mongo = MongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=1500)
+    email = f"batch-two-{uuid.uuid4().hex}@example.com"
+    try:
+        try:
+            mongo.admin.command("ping")
+        except PyMongoError as exc:
+            pytest.skip(f"MongoDB is not available for Batch 2 persistence test: {type(exc).__name__}")
+        probe = r"""
+import os
+import uuid
+from datetime import datetime, timezone
+from fastapi.testclient import TestClient
+from pymongo import MongoClient
+from app.config import settings
+from app.main import app
+
+mongo = MongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=1500)
+database = mongo[settings.mongodb_db]
+email = os.environ["CARBONTRACE_BATCH2_EMAIL"]
+organization_id = None
+try:
+    with TestClient(app) as client:
+        registration = client.post("/api/auth/register", json={
+            "name": "Batch 2 Persistence",
+            "email": email,
+            "organization": f"Temporary Batch 2 {uuid.uuid4().hex}",
+            "password": "temporary-batch-two-password-123",
+        })
+        assert registration.status_code == 201, registration.text
+        token = registration.json()["access_token"]
+        user = database.users.find_one({"email": email})
+        assert user is not None
+        organization_id = user["organization_id"]
+        headers = {"Authorization": f"Bearer {token}"}
+        database.energy_records.insert_one({
+            "organization_id": organization_id,
+            "record_id": f"batch-two-{uuid.uuid4().hex}",
+            "device_id": "batch-two-persistence-device",
+            "device_name": "Persistence Test Device",
+            "timestamp": datetime(2026, 3, 10, tzinfo=timezone.utc),
+            "energy_kwh": 2.5,
+            "measurement_type": "measured_whole_device",
+        })
+
+        chat = client.post("/api/assistant/chat", headers=headers, json={
+            "message": "What is our total energy consumption?",
+        })
+        assert chat.status_code == 200, chat.text
+        simulation = client.post("/api/simulations", headers=headers, json={
+            "energy_reduction_percent": 10,
+        })
+        assert simulation.status_code == 200, simulation.text
+        score = client.post("/api/green-score/snapshots", headers=headers)
+        assert score.status_code == 200, score.text
+        report = client.post("/api/reports", headers=headers, json={})
+        assert report.status_code == 200, report.text
+
+        conversation_id = chat.json()["conversation_id"]
+        simulation_id = simulation.json()["simulation_id"]
+        report_id = report.json()["report_id"]
+        assert database.chat_conversations.find_one({
+            "organization_id": organization_id,
+            "user_id": registration.json()["user"]["id"],
+            "conversation_id": conversation_id,
+        }) is not None
+        assert database.simulations.find_one({
+            "organization_id": organization_id,
+            "simulation_id": simulation_id,
+        }) is not None
+        assert database.green_score_history.find_one({
+            "organization_id": organization_id,
+        }) is not None
+        stored_report = database.sustainability_reports.find_one({
+            "organization_id": organization_id,
+            "report_id": report_id,
+        })
+        assert stored_report is not None
+        assert stored_report["energy"]["measured_whole_device_kwh"] == 2.5
+
+        pdf = client.get(f"/api/reports/{report_id}/download", headers=headers)
+        assert pdf.status_code == 200
+        assert pdf.content.startswith(b"%PDF")
+finally:
+    if organization_id:
+        for collection_name in (
+            "energy_records", "chat_conversations", "simulations",
+            "green_score_history", "sustainability_reports",
+        ):
+            database[collection_name].delete_many({"organization_id": organization_id})
+    database.users.delete_one({"email": email})
+    mongo.close()
+"""
+        environment = os.environ.copy()
+        environment["CARBONTRACE_BATCH2_EMAIL"] = email
+        result = subprocess.run(
+            [sys.executable, "-c", probe],
+            cwd=Path(__file__).resolve().parents[1],
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+    finally:
+        mongo[settings.mongodb_db].users.delete_one({"email": email})
+        mongo.close()

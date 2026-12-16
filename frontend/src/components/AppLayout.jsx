@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import {
-  Activity, BarChart, BoxArrowRight, Cpu, Database, Leaf, Moon, Speedometer2, Sun, Upload
+  Activity, BarChart, BoxArrowRight, ChatDots, Cpu, Database, FileEarmarkPdf, Leaf, Lightbulb, Moon, Search, Sliders, Speedometer2, Sun, Upload
 } from "react-bootstrap-icons";
 
 const navItems = [
@@ -13,6 +13,11 @@ const navItems = [
   { label: "Applications", to: "/applications", icon: Activity },
   { label: "Energy analytics", to: "/energy", icon: BarChart },
   { label: "Carbon analytics", to: "/carbon", icon: Leaf },
+  { label: "Investigations", to: "/investigations", icon: Search },
+  { label: "Recommendations", to: "/recommendations", icon: Lightbulb },
+  { label: "AI assistant", to: "/assistant", icon: ChatDots },
+  { label: "Optimization", to: "/optimization", icon: Sliders },
+  { label: "Reports", to: "/reports", icon: FileEarmarkPdf },
 ];
 
 export default function AppLayout() {

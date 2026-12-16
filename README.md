@@ -37,6 +37,27 @@ Monitoring telemetry is authenticated separately from user API requests. A regis
 
 The current agent does **not** implement a CPU-package or whole-device energy interface. It sends `cpu_energy_joules: null`; utilization percentages are not converted to energy. GPU utilization is also unavailable. Windows last-input idle duration, battery percentage, and AC/battery power source use documented Windows APIs and remain unavailable when the API cannot provide a reading. Process telemetry is capped and contains only executable basenames and CPU/memory utilization.
 
+### Batch 2: investigations, recommendations, and optimization
+
+The backend now includes organization-scoped anomaly investigations and evidence-based recommendations. Anomaly detection requires at least 20 valid observations per device/metric series. With at least 48 observations, whole-device energy and utilization baselines use the median for the same UTC hour; otherwise they use the resource median. Median/MAD robust residual screening controls the finding; Isolation Forest is confirmation-only and never creates a finding by itself. Isolation Forest uses 1% contamination and 200 estimators. Constant, missing, and very small series are handled explicitly. Findings are deduplicated by resource, metric, measurement scope, timestamp, and observed value. Acceptance criteria for a nominal synthetic dataset require no findings, one isolated spike require exactly one measured-energy finding for that observation, and multiple genuine spikes require detection without duplicate findings. Synthetic tests document behavior but do not establish production accuracy.
+
+Recommendation savings are only quantified for an eligible measured whole-device anomaly. Potential energy savings are `max(observed kWh - robust baseline kWh, 0)` for that observation; carbon potential uses `kWh × emission factor (gCO2e/kWh) ÷ 1000` only when exactly one eligible factor is supplied. These are upper-bound potential estimates, not measured or guaranteed savings. Estimated whole-device, CPU-package, utilization-only, application ranking, and idle telemetry recommendations retain null savings and explain why.
+
+Optimization APIs include:
+
+- `POST /api/investigations/detect`, `GET /api/investigations`, and review/summary endpoints
+- `POST /api/recommendations/generate`, `GET /api/recommendations`, and status/summary endpoints
+- `POST /api/assistant/chat`, `GET /api/assistant/conversations`, and `GET /api/assistant/conversations/{conversation_id}`
+- `GET /api/green-score`, `POST /api/green-score/snapshots`, and `GET /api/green-score/history`
+- `POST /api/simulations`, `GET /api/simulations`, and `GET /api/simulations/{simulation_id}`
+- `POST /api/reports`, `GET /api/reports`, and `GET /api/reports/{report_id}/download`
+
+Gemini is optional and disabled by default. To enable it, an administrator must configure `GEMINI_API_KEY` and explicitly set `GEMINI_DATA_SHARING_ENABLED=true` after organizational approval. Enabling sharing sends the current question, the relevant recent conversation history (server-limited), and aggregate organization facts to Google Gemini. It does not intentionally send organization names, device identifiers, or raw telemetry, but users must not enter passwords or unrelated confidential text. Deterministic questions are answered locally from the organization's records without an external provider. Chat messages and history are persisted by organization and user in MongoDB; the development memory fallback is volatile and loses them on restart.
+
+Real Gemini configuration: set `GEMINI_API_KEY`, `GEMINI_MODEL`, and `GEMINI_DATA_SHARING_ENABLED=true` in the backend environment only. Restart the backend, authenticate with a test organization, ask a question that the deterministic answer service does not handle, and verify that Gemini returns a grounded response. Provider key, quota, timeout, network, and response behavior are verified only when a successful provider request is recorded; this repository does not include a real provider credential or successful live request.
+
+The Green IT Score is an internal weighted heuristic, not an externally certified sustainability standard. It uses available components only and renormalizes weights: energy efficiency 30%, carbon efficiency 25%, utilization telemetry coverage 20%, energy-record completeness 15%, and recommendation completion 10%. An overall score requires a two-period measured whole-device energy trend plus at least one other component. Trend components use `clamp(50 + 50 × (previous intensity - current intensity) / previous intensity, 0, 100)` for measured kWh per device or measured kgCO2e per device. Utilization coverage is the percentage of telemetry with both CPU and memory values, and it measures visibility rather than efficiency. The score formula, component explanations, missing-data status, and reporting region are returned by the API. Data limited by workload normalization or operating hours is not hidden. Simulations are stored, clearly labelled what-if estimates and exclude CPU-package and unclassified energy. PDF report snapshots are stored in MongoDB and can be downloaded again. Carbon is calculated only when an explicit region and an effective configured factor are available; measured and estimated energy are reported separately.
+
 ## Run locally on Windows
 
 Open a PowerShell terminal at the project root.
@@ -96,7 +117,9 @@ Only when `ENVIRONMENT=development`, an unavailable MongoDB causes authenticatio
 - `MONGODB_URI`: MongoDB connection URI
 - `MONGODB_DB`: database name
 - `CORS_ORIGINS`: comma-separated frontend origins
-- `GEMINI_API_KEY`: optional AI provider key for later phases
+- `GEMINI_API_KEY`: optional Gemini key; never put this value in frontend configuration
+- `GEMINI_MODEL`: Gemini model identifier (default `gemini-2.5-flash`)
+- `GEMINI_DATA_SHARING_ENABLED`: must be explicitly set to `true` to permit Gemini requests; defaults to `false`
 
 ## Tests
 

@@ -104,6 +104,11 @@ class MemoryCollection:
             "device_telemetry": [("record_id",)],
             "application_records": [("organization_id", "record_id")],
             "emission_factors": [("organization_id", "region", "effective_from")],
+            "investigations": [("organization_id", "fingerprint")],
+            "recommendations": [("organization_id", "recommendation_key")],
+            "chat_conversations": [("organization_id", "conversation_id")],
+            "simulations": [("organization_id", "simulation_id")],
+            "sustainability_reports": [("organization_id", "report_id")],
         }.get(self.name, [("_id",)])
         return any(
             all(item.get(key) == record.get(key) for key in fields)

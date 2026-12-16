@@ -40,6 +40,29 @@ INDEXES = {
     "emission_factors": [
         ([("organization_id", 1), ("region", 1), ("effective_from", 1)], {"unique": True}),
     ],
+    "investigations": [
+        ([("organization_id", 1), ("detected_at", -1)], {}),
+        ([("organization_id", 1), ("fingerprint", 1)], {"unique": True}),
+        ([("organization_id", 1), ("resource_id", 1), ("severity", 1)], {}),
+    ],
+    "recommendations": [
+        ([("organization_id", 1), ("created_at", -1)], {}),
+        ([("organization_id", 1), ("recommendation_key", 1)], {"unique": True}),
+        ([("organization_id", 1), ("status", 1), ("priority", 1)], {}),
+    ],
+    "chat_conversations": [
+        ([("organization_id", 1), ("user_id", 1), ("updated_at", -1)], {}),
+        ([("organization_id", 1), ("conversation_id", 1)], {"unique": True}),
+    ],
+    "simulations": [
+        ([("organization_id", 1), ("created_at", -1)], {}),
+        ([("organization_id", 1), ("simulation_id", 1)], {"unique": True}),
+    ],
+    "green_score_history": [([("organization_id", 1), ("created_at", -1)], {})],
+    "sustainability_reports": [
+        ([("organization_id", 1), ("created_at", -1)], {}),
+        ([("organization_id", 1), ("report_id", 1)], {"unique": True}),
+    ],
 }
 
 

@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     mongodb_uri: str = "mongodb://localhost:27017"
     mongodb_db: str = "carbontrace"
     gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_data_sharing_enabled: bool = False
     max_upload_size_bytes: int = 8 * 1024 * 1024
     max_import_rows: int = 100000
     agent_stale_after_seconds: int = 300
