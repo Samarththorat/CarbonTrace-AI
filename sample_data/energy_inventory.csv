@@ -1,0 +1,5 @@
+timestamp,device_id,device_name,department,operating_system,cpu_percent,ram_percent,power_source,energy_kwh,emission_factor
+2026-12-01,LT-001,Laptop Engineering 01,Engineering,Windows 11,38,62,AC,2.4,0.369
+2026-12-01,LT-002,Laptop Engineering 02,Engineering,Windows 11,52,71,Battery,1.8,0.369
+2026-12-01,SRV-001,Application Server 01,Operations,Ubuntu 24.04,71,78,AC,18.6,0.369
+2026-12-01,DSK-001,Desktop Finance 01,Finance,Windows 11,29,48,AC,4.2,0.369
