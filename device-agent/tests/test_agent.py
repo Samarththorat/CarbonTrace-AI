@@ -9,6 +9,8 @@ from carbontrace_agent.api_client import AgentApiClient
 from carbontrace_agent.collector import TelemetryCollector
 from carbontrace_agent.config import AgentConfig, validate_api_base_url
 from carbontrace_agent.retry import with_retries
+from carbontrace_agent.queue import TelemetryQueue
+import tempfile
 
 
 class ConfigTests(unittest.TestCase):
@@ -177,6 +179,36 @@ class RetryTests(unittest.TestCase):
         with self.assertRaises(HTTPError):
             with_retries(operation, 4, 1, 4, sleep=sleep)
         sleep.assert_not_called()
+
+
+class QueueTests(unittest.TestCase):
+    def test_queue_persists_deduplicates_and_acknowledges(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "queue.sqlite3")
+            queue = TelemetryQueue(path, max_records=10)
+            payload = {"device_id": "device-1", "timestamp": "2026-01-01T00:00:00Z"}
+            self.assertTrue(queue.enqueue(payload))
+            self.assertFalse(queue.enqueue(payload))
+            self.assertEqual(queue.size(), 1)
+            pending = queue.pending()
+            self.assertEqual(pending[0]["payload"], payload)
+            queue.mark_attempt(pending[0]["record_id"])
+            queue.acknowledge(pending[0]["record_id"])
+            self.assertEqual(queue.size(), 0)
+
+            reloaded = TelemetryQueue(path, max_records=10)
+            self.assertTrue(reloaded.enqueue(payload))
+            self.assertEqual(reloaded.size(), 1)
+
+    def test_queue_bounded_by_max_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            queue = TelemetryQueue(os.path.join(directory, "queue.sqlite3"), max_records=2)
+            for index in range(4):
+                queue.enqueue({
+                    "device_id": "device-1",
+                    "timestamp": f"2026-01-01T00:00:{index:02d}Z",
+                })
+            self.assertEqual(queue.size(), 2)
 
 
 if __name__ == "__main__":

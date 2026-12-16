@@ -1,5 +1,6 @@
 import json
 import logging
+import asyncio
 from typing import Any
 from urllib.parse import quote
 
@@ -8,10 +9,34 @@ import httpx
 
 logger = logging.getLogger(__name__)
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+MAX_PROVIDER_ATTEMPTS = 3
 
 
 class GeminiServiceError(Exception):
     """Raised when a configured Gemini request cannot be completed safely."""
+
+
+def provider_status(api_key: str, data_sharing_enabled: bool, model: str) -> dict[str, Any]:
+    if not api_key:
+        return {
+            "configured": False,
+            "sharing_enabled": data_sharing_enabled,
+            "status": "not_configured",
+            "model": model,
+        }
+    if not data_sharing_enabled:
+        return {
+            "configured": True,
+            "sharing_enabled": False,
+            "status": "sharing_disabled",
+            "model": model,
+        }
+    return {
+        "configured": True,
+        "sharing_enabled": True,
+        "status": "configured",
+        "model": model,
+    }
 
 
 async def generate_grounded_answer(
@@ -51,20 +76,28 @@ async def generate_grounded_answer(
             timeout=20,
             transport=transport,
         ) as client:
-            response = await client.post(
-                endpoint,
-                headers={"x-goog-api-key": api_key},
-                json={
-                    "system_instruction": {"parts": [{"text": prompt}]},
-                    "contents": contents,
-                    "generationConfig": {
-                        "temperature": 0.1,
-                        "maxOutputTokens": 700,
+            payload = None
+            last_status = None
+            for attempt in range(MAX_PROVIDER_ATTEMPTS):
+                response = await client.post(
+                    endpoint,
+                    headers={"x-goog-api-key": api_key},
+                    json={
+                        "system_instruction": {"parts": [{"text": prompt}]},
+                        "contents": contents,
+                        "generationConfig": {
+                            "temperature": 0.1,
+                            "maxOutputTokens": 700,
+                        },
                     },
-                },
-            )
-            response.raise_for_status()
-            payload = response.json()
+                )
+                last_status = response.status_code
+                if response.status_code in {429, 500, 502, 503, 504} and attempt + 1 < MAX_PROVIDER_ATTEMPTS:
+                    await asyncio.sleep(min(2 ** attempt, 4))
+                    continue
+                response.raise_for_status()
+                payload = response.json()
+                break
     except httpx.TimeoutException as exc:
         logger.warning("Gemini request timed out.")
         raise GeminiServiceError("Gemini request timed out.") from exc

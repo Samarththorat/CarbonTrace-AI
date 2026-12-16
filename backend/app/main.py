@@ -1,14 +1,73 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
 from pymongo.errors import PyMongoError
+from collections import defaultdict, deque
+import time
 
-from app.api import assistant, agent, analytics, auth, dashboard, investigations, optimization, recommendations, uploads
+from app.api import assistant, agent, analytics, auth, cloud, dashboard, investigations, optimization, recommendations, uploads
 from app.config import settings
 from app.database import users as user_store
 from app.database.users import StorageUnavailableError
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
+
+
+class SensitiveEndpointRateLimitMiddleware(BaseHTTPMiddleware):
+    def __init__(self, app):
+        super().__init__(app)
+        self._buckets: dict[str, deque[float]] = defaultdict(deque)
+        self._started = time.monotonic()
+
+    def _limit_for(self, path: str) -> int | None:
+        if path.startswith("/api/auth/login") or path.startswith("/api/auth/register"):
+            return settings.rate_limit_auth_per_minute
+        if path.startswith("/api/uploads"):
+            return settings.rate_limit_upload_per_minute
+        if path.startswith("/api/agent"):
+            return settings.rate_limit_agent_per_minute
+        return None
+
+    async def dispatch(self, request, call_next):
+        limit = self._limit_for(request.url.path)
+        if limit is None:
+            return await call_next(request)
+        if request.method not in {"POST", "PATCH", "PUT", "DELETE"}:
+            return await call_next(request)
+
+        now = time.monotonic()
+        forwarded = request.headers.get("x-forwarded-for")
+        client_ip = (forwarded.split(",")[0].strip() if forwarded else request.client.host if request.client else "unknown")
+        bucket_key = f"{client_ip}|{request.url.path}"
+        bucket = self._buckets[bucket_key]
+        cutoff = now - 60
+        while bucket and bucket[0] < cutoff:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many requests. Try again in a minute."},
+                headers={"Retry-After": "60"},
+            )
+        bucket.append(now)
+        return await call_next(request)
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    if settings.environment.lower() != "development":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
+
+
+app.add_middleware(SensitiveEndpointRateLimitMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -27,6 +86,7 @@ app.include_router(investigations.router, prefix="/api")
 app.include_router(recommendations.router, prefix="/api")
 app.include_router(assistant.router, prefix="/api")
 app.include_router(optimization.router, prefix="/api")
+app.include_router(cloud.router, prefix="/api")
 
 
 @app.get("/api/health")
@@ -41,4 +101,10 @@ async def health():
         "service": settings.app_name,
         "storage": storage_mode,
         "persistent": storage_mode == "mongodb",
+        "database": "connected" if storage_mode == "mongodb" else "unavailable",
+        "gemini": (
+            "configured" if settings.gemini_api_key and settings.gemini_data_sharing_enabled
+            else "not_configured"
+        ),
+        "cloud": "not_configured",
     }

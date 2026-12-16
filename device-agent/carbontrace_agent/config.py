@@ -47,6 +47,8 @@ class AgentConfig:
     agent_token: str | None = None
     enrollment_jwt: str | None = None
     agent_version: str = "1.0.0"
+    queue_path: str = "./carbontrace-agent-queue.sqlite3"
+    queue_max_records: int = 1000
 
     @classmethod
     def from_env(cls) -> "AgentConfig":
@@ -70,4 +72,6 @@ class AgentConfig:
             agent_token=os.getenv("AGENT_TOKEN") or None,
             enrollment_jwt=os.getenv("ENROLLMENT_JWT") or None,
             agent_version=os.getenv("AGENT_VERSION", "1.0.0"),
+            queue_path=os.getenv("QUEUE_PATH", "./carbontrace-agent-queue.sqlite3"),
+            queue_max_records=_positive_int("QUEUE_MAX_RECORDS", "1000"),
         )

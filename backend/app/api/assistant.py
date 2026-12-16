@@ -14,12 +14,25 @@ from app.services.chatbot_service import (
     answer_from_organization_data,
     build_chat_context,
 )
-from app.services.gemini_service import GeminiServiceError, generate_grounded_answer
+from app.services.gemini_service import (
+    GeminiServiceError,
+    generate_grounded_answer,
+    provider_status,
+)
 from app.services.green_score_service import calculate_green_score
 
 
 router = APIRouter(prefix="/assistant", tags=["CarbonTrace AI Assistant"])
 MAX_CHAT_MESSAGES = 40
+
+
+@router.get("/provider-status")
+async def get_assistant_provider_status(user: dict = Depends(get_current_user)):
+    return provider_status(
+        settings.gemini_api_key,
+        settings.gemini_data_sharing_enabled,
+        settings.gemini_model,
+    )
 
 
 def _public_conversation(record: dict[str, Any]) -> dict[str, Any]:

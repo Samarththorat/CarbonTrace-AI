@@ -16,15 +16,23 @@ class Settings(BaseSettings):
     max_upload_size_bytes: int = 8 * 1024 * 1024
     max_import_rows: int = 100000
     agent_stale_after_seconds: int = 300
+    rate_limit_auth_per_minute: int = 60
+    rate_limit_upload_per_minute: int = 20
+    rate_limit_agent_per_minute: int = 600
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @model_validator(mode="after")
     def require_production_secret(self):
-        if self.environment.lower() != "development" and (
-            self.secret_key == "development-only-change-me" or len(self.secret_key) < 32
-        ):
+        environment = self.environment.lower()
+        if environment == "development":
+            return self
+        if self.secret_key == "development-only-change-me" or len(self.secret_key) < 32:
             raise ValueError("SECRET_KEY must be at least 32 characters outside development.")
+        if not self.mongodb_uri or "localhost" in self.mongodb_uri.lower():
+            raise ValueError("Production requires an explicitly configured persistent MongoDB URI.")
+        if "*" in self.cors_origins:
+            raise ValueError("Production CORS_ORIGINS must not contain wildcard origins.")
         return self
 
     @property

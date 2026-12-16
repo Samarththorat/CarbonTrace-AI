@@ -227,6 +227,19 @@ def test_gemini_missing_key_timeout_and_history_contract():
         )
 
 
+def test_gemini_provider_status_never_exposes_key():
+    from app.services.gemini_service import provider_status
+
+    status = provider_status("secret-key", True, "gemini-test")
+    assert "secret-key" not in repr(status)
+    assert status["configured"] is True
+    assert status["status"] == "configured"
+
+    disabled = provider_status("", False, "gemini-test")
+    assert disabled["configured"] is False
+    assert disabled["sharing_enabled"] is False
+
+
 def test_assistant_gemini_failure_returns_explicit_error_and_does_not_save_history(api, monkeypatch):
     from app.api import assistant as assistant_api
 

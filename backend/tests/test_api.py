@@ -50,6 +50,9 @@ def test_health_discloses_volatile_development_storage(client: TestClient):
         "service": settings.app_name,
         "storage": "memory",
         "persistent": False,
+        "database": "unavailable",
+        "gemini": "not_configured",
+        "cloud": "not_configured",
     }
 
 

@@ -58,6 +58,27 @@ Real Gemini configuration: set `GEMINI_API_KEY`, `GEMINI_MODEL`, and `GEMINI_DAT
 
 The Green IT Score is an internal weighted heuristic, not an externally certified sustainability standard. It uses available components only and renormalizes weights: energy efficiency 30%, carbon efficiency 25%, utilization telemetry coverage 20%, energy-record completeness 15%, and recommendation completion 10%. An overall score requires a two-period measured whole-device energy trend plus at least one other component. Trend components use `clamp(50 + 50 × (previous intensity - current intensity) / previous intensity, 0, 100)` for measured kWh per device or measured kgCO2e per device. Utilization coverage is the percentage of telemetry with both CPU and memory values, and it measures visibility rather than efficiency. The score formula, component explanations, missing-data status, and reporting region are returned by the API. Data limited by workload normalization or operating hours is not hidden. Simulations are stored, clearly labelled what-if estimates and exclude CPU-package and unclassified energy. PDF report snapshots are stored in MongoDB and can be downloaded again. Carbon is calculated only when an explicit region and an effective configured factor are available; measured and estimated energy are reported separately.
 
+### Batch 3: production hardening
+
+The frontend uses protected/lazy-loaded routes, 401 token-session recovery, theme persistence, loading/error/empty states, and backend API configuration through `VITE_API_URL`.
+
+The backend adds security response headers, per-client sensitive-route rate limits, upload signature validation, and production configuration guards. Development MongoDB fallback remains explicit and is not used outside development.
+
+The device agent now uses a bounded SQLite telemetry queue (`QUEUE_PATH`, `QUEUE_MAX_RECORDS`). Records remain queued until acknowledged by the API, are deduplicated by device and timestamp, survive agent restarts, and use bounded exponential backoff. Credentials are not written to the queue.
+
+Gemini exposes a protected provider-status endpoint and remains disabled unless sharing is explicitly enabled with a server-side key. AWS, Azure, and GCP provider modules provide connection status and resource interfaces without live SDK discovery or fabricated measurements.
+
+Production Docker artifacts are provided:
+
+- `backend/Dockerfile`
+- `frontend/Dockerfile`
+- `docker-compose.yml`
+- `.dockerignore`
+- `backend/.env.production.example`
+- `frontend/nginx.conf`
+
+Docker builds could not be executed on this workstation because Docker is not installed. Browser and live provider verification remain pending when their prerequisites are available.
+
 ## Run locally on Windows
 
 Open a PowerShell terminal at the project root.

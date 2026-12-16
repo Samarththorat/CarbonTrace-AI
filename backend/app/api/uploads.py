@@ -21,6 +21,23 @@ router = APIRouter(prefix="/uploads", tags=["Data import"])
 SUPPORTED_EXTENSIONS = {".csv", ".xlsx", ".xls"}
 
 
+def validate_file_signature(filename: str, content: bytes) -> None:
+    suffix = "." + filename.rsplit(".", 1)[-1].lower()
+    if suffix == ".csv":
+        try:
+            content.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=422, detail="CSV must be UTF-8 encoded.") from exc
+        return
+    if suffix in {".xlsx"}:
+        if not content.startswith(b"PK\x03\x04") and not content.startswith(b"PK\x05\x06"):
+            raise HTTPException(status_code=422, detail="The XLSX file signature is invalid.")
+        return
+    if suffix == ".xls":
+        if not content.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+            raise HTTPException(status_code=422, detail="The XLS file signature is invalid.")
+
+
 async def collection(name: str):
     return await collection_for_api(name)
 
@@ -131,6 +148,7 @@ async def upload_file(
             status_code=413,
             detail=f"File exceeds the {settings.max_upload_size_bytes // (1024 * 1024)} MB limit.",
         )
+    validate_file_signature(filename, content)
     upload_id = str(uuid4())
     try:
         sheets = get_sheet_names(filename, content)

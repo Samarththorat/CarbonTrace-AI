@@ -11,6 +11,7 @@ from .collector import TelemetryCollectionError, TelemetryCollector
 from .config import AgentConfig
 from .identity import new_device_id, registration_payload
 from .logging_config import configure_logging
+from .queue import TelemetryQueue
 from .retry import with_retries
 
 
@@ -39,6 +40,7 @@ def run(config: AgentConfig) -> int:
         return 2
 
     collector = TelemetryCollector(max_processes=config.max_processes)
+    queue = TelemetryQueue(config.queue_path, config.queue_max_records)
     logger.info("Telemetry agent started; interval=%s seconds", config.interval_seconds)
     try:
         while True:
@@ -50,19 +52,23 @@ def run(config: AgentConfig) -> int:
                     type(error).__name__,
                 )
             else:
+                queue.enqueue(payload)
+
+            for queued in queue.pending(limit=100):
                 try:
                     with_retries(
-                        lambda: client.send_telemetry(payload, config.agent_token or ""),
+                        lambda payload=queued["payload"]: client.send_telemetry(
+                            payload, config.agent_token or ""
+                        ),
                         config.max_retries,
                         config.retry_base_seconds,
                         config.retry_max_seconds,
                     )
-                    logger.info("Telemetry submitted")
+                    queue.acknowledge(queued["record_id"])
+                    logger.info("Telemetry submitted and acknowledged")
                 except Exception as error:
-                    logger.warning(
-                        "Telemetry submission failed after retries (%s)",
-                        type(error).__name__,
-                    )
+                    queue.mark_attempt(queued["record_id"])
+                    logger.warning("Telemetry submission failed after retries (%s)", type(error).__name__)
             time.sleep(config.interval_seconds)
     except KeyboardInterrupt:
         logger.info("Telemetry agent stopped")
