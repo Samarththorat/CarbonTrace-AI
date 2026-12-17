@@ -40,6 +40,8 @@ async def organization_records(
     end: datetime | None,
     *,
     limit: int = MAX_ANALYTICS_RECORDS,
+    device_id: str | None = None,
+    department: str | None = None,
 ) -> list[dict[str, Any]]:
     collection = await collection_for_api(collection_name)
     try:
@@ -58,6 +60,14 @@ async def organization_records(
             and (start_utc is None or timestamp >= start_utc)
             and (end_utc is None or timestamp <= end_utc)
         ]
+    if device_id:
+        records = [record for record in records if record.get("device_id") == device_id]
+    if department:
+        normalized_department = department.strip().casefold()
+        records = [
+            record for record in records
+            if str(record.get("department") or "").strip().casefold() == normalized_department
+        ]
     return records
 
 
@@ -65,24 +75,58 @@ async def organization_records(
 async def get_energy_analytics(
     start: datetime | None = None,
     end: datetime | None = None,
+    device_id: str | None = Query(default=None, max_length=128),
+    department: str | None = Query(default=None, max_length=120),
     user: dict = Depends(get_current_user),
 ):
     if start and end and _utc(start) > _utc(end):
         raise HTTPException(status_code=422, detail="Start time must be before end time.")
-    records = await organization_records("energy_records", user["organization_id"], start, end)
-    return energy_summary(records)
+    records = await organization_records(
+        "energy_records",
+        user["organization_id"],
+        start,
+        end,
+        device_id=device_id,
+        department=department,
+    )
+    result = energy_summary(records)
+    result["available_departments"] = sorted(
+        {
+            str(record["department"]).strip()
+            for record in records
+            if record.get("department") and str(record["department"]).strip()
+        },
+        key=str.casefold,
+    )
+    return result
 
 
 @router.get("/devices")
 async def get_device_analytics(
     start: datetime | None = None,
     end: datetime | None = None,
+    device_id: str | None = Query(default=None, max_length=128),
+    department: str | None = Query(default=None, max_length=120),
     user: dict = Depends(get_current_user),
 ):
     if start and end and _utc(start) > _utc(end):
         raise HTTPException(status_code=422, detail="Start time must be before end time.")
-    energies = await organization_records("energy_records", user["organization_id"], start, end)
-    telemetry = await organization_records("device_telemetry", user["organization_id"], start, end)
+    energies = await organization_records(
+        "energy_records",
+        user["organization_id"],
+        start,
+        end,
+        device_id=device_id,
+        department=department,
+    )
+    telemetry = await organization_records(
+        "device_telemetry",
+        user["organization_id"],
+        start,
+        end,
+        device_id=device_id,
+        department=department,
+    )
     registered_devices = await collection_for_api("devices")
     try:
         registered_cursor = registered_devices.find({"organization_id": user["organization_id"]})
@@ -143,11 +187,20 @@ async def get_device_analytics(
 async def get_application_analytics(
     start: datetime | None = None,
     end: datetime | None = None,
+    device_id: str | None = Query(default=None, max_length=128),
+    department: str | None = Query(default=None, max_length=120),
     user: dict = Depends(get_current_user),
 ):
     if start and end and _utc(start) > _utc(end):
         raise HTTPException(status_code=422, detail="Start time must be before end time.")
-    records = await organization_records("application_records", user["organization_id"], start, end)
+    records = await organization_records(
+        "application_records",
+        user["organization_id"],
+        start,
+        end,
+        device_id=device_id,
+        department=department,
+    )
     result = energy_summary(records)
     return {
         "applications": result["applications"],
@@ -160,11 +213,20 @@ async def get_application_analytics(
 async def get_energy_trends(
     start: datetime | None = None,
     end: datetime | None = None,
+    device_id: str | None = Query(default=None, max_length=128),
+    department: str | None = Query(default=None, max_length=120),
     user: dict = Depends(get_current_user),
 ):
     if start and end and _utc(start) > _utc(end):
         raise HTTPException(status_code=422, detail="Start time must be before end time.")
-    records = await organization_records("energy_records", user["organization_id"], start, end)
+    records = await organization_records(
+        "energy_records",
+        user["organization_id"],
+        start,
+        end,
+        device_id=device_id,
+        department=department,
+    )
     result = energy_summary(records)
     return {
         "daily": result["daily"],
@@ -234,11 +296,20 @@ async def get_carbon_analytics(
     region: str = Query(min_length=2, max_length=80),
     start: datetime | None = None,
     end: datetime | None = None,
+    device_id: str | None = Query(default=None, max_length=128),
+    department: str | None = Query(default=None, max_length=120),
     user: dict = Depends(get_current_user),
 ):
     if start and end and _utc(start) > _utc(end):
         raise HTTPException(status_code=422, detail="Start time must be before end time.")
-    records = await organization_records("energy_records", user["organization_id"], start, end)
+    records = await organization_records(
+        "energy_records",
+        user["organization_id"],
+        start,
+        end,
+        device_id=device_id,
+        department=department,
+    )
     factors_collection = await collection_for_api("emission_factors")
     try:
         factors = await factors_collection.find(
@@ -264,9 +335,11 @@ async def save_carbon_snapshot(
     region: str = Query(min_length=2, max_length=80),
     start: datetime | None = None,
     end: datetime | None = None,
+    device_id: str | None = Query(default=None, max_length=128),
+    department: str | None = Query(default=None, max_length=120),
     user: dict = Depends(get_current_user),
 ):
-    result = await get_carbon_analytics(region, start, end, user)
+    result = await get_carbon_analytics(region, start, end, device_id, department, user)
     snapshots = await collection_for_api("carbon_records")
     snapshot = {
         "_id": str(uuid4()),

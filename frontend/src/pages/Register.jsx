@@ -34,7 +34,7 @@ export default function Register() {
             <h2>Start measuring impact</h2>
             <p>Create an organization account for your team.</p>
           </div>
-          {error && <div className="alert alert-danger py-2">{error}</div>}
+          {error && <div className="alert alert-danger py-2" role="alert">{error}</div>}
           <form onSubmit={submit}>
             <label>Full name<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             <label>Organization<input required value={form.organization} onChange={(e) => setForm({ ...form, organization: e.target.value })} /></label>

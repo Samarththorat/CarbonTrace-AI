@@ -1,6 +1,8 @@
 import asyncio
+from datetime import datetime, timezone
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from pymongo.errors import ServerSelectionTimeoutError
@@ -8,7 +10,7 @@ from pymongo.errors import ServerSelectionTimeoutError
 from app.config import Settings, settings
 from app.database import users as user_store
 from app.database.memory import memory_db
-from app.main import app
+from app.main import SensitiveEndpointRateLimitMiddleware, app
 from app.utils.security import create_access_token, decode_access_token, verify_password
 
 
@@ -115,13 +117,16 @@ def test_dashboard_requires_valid_token_and_matching_organization(client: TestCl
     allowed = client.get("/api/dashboard", headers={"Authorization": f"Bearer {token}"})
     assert allowed.status_code == 200
     dashboard = allowed.json()
-    assert dashboard["demo"] is True
-    assert dashboard["data_source"].startswith("Sample data")
-    assert {
-        "energy_kwh", "carbon_kg", "devices", "anomalies",
-        "potential_savings_kwh", "green_score",
-    }.issubset(dashboard["kpis"])
-    assert dashboard["energy_trend"] and dashboard["devices"]
+    assert dashboard["demo"] is False
+    assert dashboard["data_source"].startswith("No imported")
+    assert dashboard["kpis"]["energy_kwh"] is None
+    assert dashboard["kpis"]["carbon_kg"] is None
+    assert dashboard["kpis"]["potential_savings_kwh"] is None
+    assert dashboard["kpis"]["green_score"] is None
+    assert dashboard["kpis"]["devices"] == 0
+    assert dashboard["kpis"]["anomalies"] == 0
+    assert dashboard["energy_trend"] == []
+    assert dashboard["devices"] == []
 
     invalid_token_headers = {"Authorization": "Bearer not.a.valid.token"}
     assert client.get("/api/auth/me", headers=invalid_token_headers).status_code == 401
@@ -133,6 +138,95 @@ def test_dashboard_requires_valid_token_and_matching_organization(client: TestCl
         headers={"Authorization": f"Bearer {wrong_org_token}"},
     )
     assert denied.status_code == 401
+
+
+def test_dashboard_uses_only_real_tenant_data_and_keeps_energy_scopes_separate(client: TestClient):
+    registration = register(client, "dashboard-data@example.com")
+    user_record = next(
+        user for user in memory_db._collections["users"]
+        if user["email"] == "dashboard-data@example.com"
+    )
+    organization_id = user_record["organization_id"]
+    timestamp = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    memory_db._collections["energy_records"] = [
+        {
+            "organization_id": organization_id,
+            "record_id": "measured-dashboard-record",
+            "device_id": "dashboard-device",
+            "device_name": "Dashboard device",
+            "department": "Engineering",
+            "timestamp": timestamp,
+            "energy_kwh": 2.0,
+            "measurement_type": "measured_whole_device",
+        },
+        {
+            "organization_id": organization_id,
+            "record_id": "estimated-dashboard-record",
+            "device_id": "dashboard-device",
+            "device_name": "Dashboard device",
+            "department": "Engineering",
+            "timestamp": timestamp,
+            "energy_kwh": 3.0,
+            "measurement_type": "estimated_whole_device",
+        },
+        {
+            "organization_id": "another-organization",
+            "record_id": "other-tenant-dashboard-record",
+            "device_id": "private-device",
+            "timestamp": timestamp,
+            "energy_kwh": 900.0,
+            "measurement_type": "measured_whole_device",
+        },
+    ]
+    memory_db._collections["investigations"] = [
+        {"organization_id": organization_id, "investigation_id": "owned-finding"},
+        {"organization_id": "another-organization", "investigation_id": "private-finding"},
+    ]
+    memory_db._collections["recommendations"] = [
+        {
+            "organization_id": organization_id,
+            "recommendation_id": "owned-recommendation",
+            "status": "open",
+            "estimated_energy_savings_kwh": 0.5,
+            "estimated_carbon_savings_kg_co2e": 0.2,
+        },
+        {
+            "organization_id": organization_id,
+            "recommendation_id": "completed-recommendation",
+            "status": "completed",
+            "estimated_energy_savings_kwh": 1000,
+        },
+        {
+            "organization_id": "another-organization",
+            "recommendation_id": "private-recommendation",
+            "status": "open",
+            "estimated_energy_savings_kwh": 1000,
+        },
+    ]
+    response = client.get(
+        "/api/dashboard",
+        headers={"Authorization": f"Bearer {registration['access_token']}"},
+    )
+
+    assert response.status_code == 200, response.text
+    dashboard = response.json()
+    assert dashboard["demo"] is False
+    assert dashboard["kpis"]["energy_kwh"] == 5.0
+    assert dashboard["kpis"]["measured_energy_kwh"] == 2.0
+    assert dashboard["kpis"]["estimated_energy_kwh"] == 3.0
+    assert dashboard["kpis"]["carbon_kg"] is None
+    assert dashboard["kpis"]["anomalies"] == 1
+    assert dashboard["kpis"]["potential_savings_kwh"] == 0.5
+    assert dashboard["kpis"]["potential_carbon_savings_kg"] == 0.2
+    assert dashboard["energy_trend"] == [{
+        "date": "2026-12-01",
+        "measured_whole_device_kwh": 2.0,
+        "estimated_whole_device_kwh": 3.0,
+    }]
+    assert [item["investigation_id"] for item in dashboard["findings"]] == ["owned-finding"]
+    assert [item["recommendation_id"] for item in dashboard["recommendations"]] == [
+        "owned-recommendation",
+    ]
 
 
 def test_production_storage_does_not_fall_back_to_memory(monkeypatch):
@@ -226,3 +320,26 @@ def test_registration_rejects_passwords_over_bcrypt_byte_limit(client: TestClien
         },
     )
     assert response.status_code == 422
+
+
+def test_untrusted_forwarded_for_cannot_bypass_sensitive_route_rate_limit(monkeypatch):
+    isolated_app = FastAPI()
+    isolated_app.add_middleware(SensitiveEndpointRateLimitMiddleware)
+
+    @isolated_app.post("/api/auth/login")
+    async def limited_login():
+        return {"ok": True}
+
+    monkeypatch.setattr(settings, "rate_limit_auth_per_minute", 1)
+    with TestClient(isolated_app) as client:
+        first = client.post(
+            "/api/auth/login",
+            headers={"X-Forwarded-For": "203.0.113.1"},
+        )
+        second = client.post(
+            "/api/auth/login",
+            headers={"X-Forwarded-For": "203.0.113.2"},
+        )
+
+    assert first.status_code == 200
+    assert second.status_code == 429

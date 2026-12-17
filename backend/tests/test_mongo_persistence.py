@@ -3,6 +3,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,8 +14,17 @@ from app.config import settings
 from app.main import app
 
 
+def _local_test_mongo():
+    parsed = urlparse(settings.mongodb_uri)
+    if parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        pytest.skip("MongoDB persistence tests require an explicitly configured local test database.")
+    if "test" not in settings.mongodb_db.casefold():
+        pytest.skip("MongoDB persistence tests require MONGODB_DB to contain 'test'.")
+    return MongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=1500)
+
+
 def test_registration_survives_a_fresh_backend_process():
-    mongo = MongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=1500)
+    mongo = _local_test_mongo()
     try:
         try:
             mongo.admin.command("ping")
@@ -82,7 +92,7 @@ with TestClient(app) as client:
 
 
 def test_batch_one_import_and_telemetry_are_persisted_in_mongodb():
-    mongo = MongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=1500)
+    mongo = _local_test_mongo()
     email = f"batch-one-{uuid.uuid4().hex}@example.com"
     try:
         try:
@@ -215,7 +225,7 @@ finally:
 
 
 def test_batch_two_assistant_optimization_and_reports_are_persisted_in_mongodb():
-    mongo = MongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=1500)
+    mongo = _local_test_mongo()
     email = f"batch-two-{uuid.uuid4().hex}@example.com"
     try:
         try:
@@ -320,5 +330,8 @@ finally:
         )
         assert result.returncode == 0, result.stdout + result.stderr
     finally:
-        mongo[settings.mongodb_db].users.delete_one({"email": email})
+        try:
+            mongo[settings.mongodb_db].users.delete_one({"email": email})
+        except PyMongoError:
+            pass
         mongo.close()

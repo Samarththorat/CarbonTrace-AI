@@ -1,0 +1,50 @@
+README.md:16: trailing whitespace.
+[32m+[m[32mThe dashboard and analytics use organization-scoped API data. Missing inputs are shown as unavailable; they are not replaced with sample production metrics.[m[41m[m
+README.md:32: trailing whitespace.
+[32m+[m[32mThe React workspace includes import, source status, device, application, energy, and carbon screens connected to these endpoints. Cloud-provider connectors, regional factor catalogs, and department reporting integrations are not configured automatically.[m[41m[m
+README.md:71: trailing whitespace.
+[32m+[m[32m### Phase 4: end-to-end verification and hardening[m[41m[m
+README.md:72: trailing whitespace.
+[32m+[m[41m[m
+README.md:73: trailing whitespace.
+[32m+[m[32mThe legacy dashboard endpoint now derives its values from authenticated organization records and returns unavailable values when the required calculation inputs are missing. Trusted reverse proxies must be explicitly listed in `TRUSTED_PROXY_IPS`; untrusted forwarded headers do not determine the rate-limit client address. Mongo persistence tests only run against an explicitly configured local database whose name contains `test`.[m[41m[m
+README.md:74: trailing whitespace.
+[32m+[m[41m[m
+README.md:75: trailing whitespace.
+[32m+[m[32mThe Playwright workflow uses a separate in-memory backend and synthetic CSV/XLSX data. It exercises registration/login, protected routes, imports and duplicate handling, analytics, insights, recommendations, grounded assistant responses, PDF downloads, responsive navigation, themes, and error states. It does not write to MongoDB or verify production Mongo persistence. See [docs/TESTING.md](./docs/TESTING.md) and [PHASE4_COMPLETION_REPORT.md](./PHASE4_COMPLETION_REPORT.md) for commands, evidence, and limitations.[m[41m[m
+README.md:76: trailing whitespace.
+[32m+[m[41m[m
+README.md:86: trailing whitespace.
+[32m+[m[32mDocker builds and live cloud/Gemini provider calls were not performed during Phase 4. Browser workflows were run against the isolated in-memory test app; live production behavior remains subject to deployment verification.[m[41m[m
+README.md:124: trailing whitespace.
+[32m+[m[32mFor enrollment, set `API_BASE_URL` to `http://127.0.0.1:8000` for local development (HTTPS is required for non-local hosts), set `ENROLLMENT_JWT` to an authorized CarbonTrace JWT, then run `python -m carbontrace_agent.main`. The agent prints the device ID but hides its token by default. To display the token, use `--show-agent-token` in a private interactive terminal only; the CLI refuses when stdout is redirected. Store it in an operating-system secret store, remove `ENROLLMENT_JWT`, and configure the device credentials for monitoring. See [device-agent/README.md](./device-agent/README.md) for enrollment steps and settings.[m[41m[m
+README.md:141: trailing whitespace.
+[32m+[m[32m- `TRUSTED_PROXY_IPS`: optional comma-separated IP addresses/CIDR ranges of trusted reverse proxies; do not use `0.0.0.0/0` or `::/0`[m[41m[m
+README.md:142: trailing whitespace.
+[32m+[m[32m- `RATE_LIMIT_AUTH_PER_MINUTE`, `RATE_LIMIT_UPLOAD_PER_MINUTE`, `RATE_LIMIT_AGENT_PER_MINUTE`: per-process rate limits[m[41m[m
+README.md:155: trailing whitespace.
+[32m+[m[32m```powershell[m[41m[m
+README.md:156: trailing whitespace.
+[32m+[m[32mcd .\frontend[m[41m[m
+README.md:157: trailing whitespace.
+[32m+[m[32mnpm ci[m[41m[m
+README.md:158: trailing whitespace.
+[32m+[m[32mnpm run lint[m[41m[m
+README.md:159: trailing whitespace.
+[32m+[m[32mnpm run build[m[41m[m
+README.md:160: trailing whitespace.
+[32m+[m[32mnpm test[m[41m[m
+README.md:161: trailing whitespace.
+[32m+[m[32mnpx playwright install chromium[m[41m[m
+README.md:162: trailing whitespace.
+[32m+[m[32m$env:CARBONTRACE_E2E_PYTHON = "..\backend\.venv\Scripts\python.exe"[m[41m[m
+README.md:163: trailing whitespace.
+[32m+[m[32mnpm run test:e2e[m[41m[m
+README.md:164: trailing whitespace.
+[32m+[m[32m```[m[41m[m
+README.md:165: trailing whitespace.
+[32m+[m[41m[m
+README.md:166: trailing whitespace.
+[32m+[m[32mThe browser suite uses a disposable in-memory backend and does not verify MongoDB persistence. For its exact setup and the local-test-database safety guard, see [docs/TESTING.md](./docs/TESTING.md).[m[41m[m
+README.md:167: trailing whitespace.
+[32m+[m[41m[m

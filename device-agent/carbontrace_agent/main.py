@@ -1,5 +1,6 @@
 """Agent entry point for enrollment and telemetry reporting."""
 
+import argparse
 import logging
 import sys
 import time
@@ -15,8 +16,13 @@ from .queue import TelemetryQueue
 from .retry import with_retries
 
 
-def run(config: AgentConfig) -> int:
+def run(config: AgentConfig, *, show_agent_token: bool = False) -> int:
     logger = logging.getLogger("carbontrace_agent")
+    if config.enrollment_jwt and show_agent_token and not sys.stdout.isatty():
+        logger.error(
+            "Refusing to display the agent token because stdout is not an interactive terminal."
+        )
+        return 2
     client = AgentApiClient(config.api_base_url, config.request_timeout_seconds)
 
     if config.enrollment_jwt:
@@ -32,7 +38,13 @@ def run(config: AgentConfig) -> int:
         )
         print("Enrollment complete. Configure these values securely:")
         print(f"DEVICE_ID={result['device_id']}")
-        print(f"AGENT_TOKEN={result['agent_token']}")
+        if show_agent_token:
+            print(f"AGENT_TOKEN={result['agent_token']}")
+        else:
+            print(
+                "Agent token was not displayed. Re-run enrollment with "
+                "--show-agent-token in a private terminal to rotate and retrieve it."
+            )
         return 0
 
     if not config.device_id or not config.agent_token:
@@ -75,15 +87,22 @@ def run(config: AgentConfig) -> int:
         return 0
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     configure_logging()
     load_dotenv()
+    parser = argparse.ArgumentParser(description="CarbonTrace device telemetry agent")
+    parser.add_argument(
+        "--show-agent-token",
+        action="store_true",
+        help="display the enrollment token in an interactive terminal only",
+    )
+    arguments = parser.parse_args(argv)
     try:
         config = AgentConfig.from_env()
     except (ValueError, OSError) as error:
         logging.getLogger("carbontrace_agent").error("%s", error)
         return 2
-    return run(config)
+    return run(config, show_agent_token=arguments.show_agent_token)
 
 
 if __name__ == "__main__":

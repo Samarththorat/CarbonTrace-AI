@@ -8,6 +8,7 @@ from app.config import settings
 from app.database import users as user_store
 from app.database.memory import memory_db
 from app.main import app
+from app.services.chatbot_service import answer_from_organization_data
 from app.services.gemini_service import (
     GeminiServiceError,
     generate_grounded_answer,
@@ -158,6 +159,43 @@ def test_assistant_uses_scoped_facts_persists_history_and_requires_auth(api):
         headers=other_headers,
     ).status_code == 404
     assert client.get("/api/assistant/conversations", headers=other_headers).json()["conversations"] == []
+
+
+def test_assistant_quick_questions_return_grounded_energy_and_recommendation_answers():
+    context = {
+        "sources": ["/api/analytics/energy", "/api/recommendations"],
+        "energy": {
+            "daily": [
+                {"measured_whole_device_kwh": 10},
+                {"measured_whole_device_kwh": 14},
+            ],
+        },
+        "active_recommendations": [
+            {"priority": "medium", "title": "Review application energy attribution"},
+            {"priority": "high", "title": "Investigate unusual whole-device energy readings"},
+        ],
+    }
+
+    increase = answer_from_organization_data(
+        "Why did our energy consumption increase?",
+        context,
+    )
+    assert "changed by 4 kWh" in increase["answer"]
+    assert "do not establish why" in increase["answer"]
+    assert increase["sources"] == context["sources"]
+
+    reduce_carbon = answer_from_organization_data(
+        "What can we do to reduce carbon emissions?",
+        context,
+    )
+    assert "Current evidence-based actions to review" in reduce_carbon["answer"]
+    assert "savings remain unquantified" in reduce_carbon["answer"]
+
+    prioritize = answer_from_organization_data(
+        "Which recommendations should we prioritize?",
+        context,
+    )
+    assert "highest current priority is high" in prioritize["answer"]
 
 
 def test_gemini_sharing_is_opt_in_and_only_aggregate_context_is_sent():

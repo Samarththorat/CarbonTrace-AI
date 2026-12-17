@@ -2,7 +2,7 @@
 
 The frontend is a React application built with Vite. Its API base URL is selected at build/start time with `VITE_API_URL`:
 
-- Development (`npm run dev`): `frontend/.env.development` points to `http://localhost:8000/api`.
+- Development (`npm run dev`): `frontend/.env.development` uses `/api`, which Vite proxies to `http://localhost:8000` to keep browser requests same-origin.
 - Production (`npm run build`): `frontend/.env.production` uses the same-origin `/api` path, which Nginx proxies to the backend.
 - An environment variable supplied by the approved build environment takes precedence over these files.
 

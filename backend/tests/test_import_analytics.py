@@ -1,4 +1,5 @@
 from io import BytesIO
+from datetime import datetime, timezone
 
 import pandas as pd
 import pytest
@@ -44,6 +45,16 @@ def _upload_csv(client: TestClient, headers: dict, content: bytes):
         headers=headers,
         files={"file": ("energy.csv", content, "text/csv")},
     )
+
+
+def test_empty_upload_is_rejected_without_staging_file(api):
+    client, headers = api
+
+    response = _upload_csv(client, headers, b"")
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "The uploaded file is empty."
+    assert client.get("/api/uploads", headers=headers).json()["uploads"] == []
 
 
 def test_csv_import_preview_validation_duplicates_and_carbon(api):
@@ -118,6 +129,103 @@ def test_csv_import_preview_validation_duplicates_and_carbon(api):
     assert snapshot.status_code == 200
     assert len(memory_db._collections["carbon_records"]) == 1
     assert client.get("/api/uploads/history/list", headers=headers).json()["imports"][0]["upload_id"] == upload_id
+
+
+def test_analytics_filters_by_date_device_and_department_within_organization(api):
+    client, headers = api
+    organization_id = memory_db._collections["users"][0]["organization_id"]
+    timestamp = datetime(2026, 1, 2, 12, tzinfo=timezone.utc)
+    memory_db._collections["energy_records"] = [
+        {
+            "organization_id": organization_id,
+            "record_id": "engineering-device-one",
+            "device_id": "device-1",
+            "device_name": "Server one",
+            "department": "Engineering",
+            "timestamp": timestamp,
+            "energy_kwh": 1.5,
+            "measurement_type": "measured_whole_device",
+        },
+        {
+            "organization_id": organization_id,
+            "record_id": "sales-device-one",
+            "device_id": "device-1",
+            "device_name": "Server one",
+            "department": "Sales",
+            "timestamp": timestamp,
+            "energy_kwh": 5,
+            "measurement_type": "measured_whole_device",
+        },
+        {
+            "organization_id": organization_id,
+            "record_id": "engineering-device-two",
+            "device_id": "device-2",
+            "device_name": "Server two",
+            "department": "Engineering",
+            "timestamp": timestamp,
+            "energy_kwh": 10,
+            "measurement_type": "estimated_whole_device",
+        },
+        {
+            "organization_id": organization_id,
+            "record_id": "outside-period",
+            "device_id": "device-1",
+            "device_name": "Server one",
+            "department": "Engineering",
+            "timestamp": datetime(2025, 12, 31, tzinfo=timezone.utc),
+            "energy_kwh": 40,
+            "measurement_type": "measured_whole_device",
+        },
+        {
+            "organization_id": "another-organization",
+            "record_id": "other-tenant-record",
+            "device_id": "device-1",
+            "device_name": "Server one",
+            "department": "Engineering",
+            "timestamp": timestamp,
+            "energy_kwh": 500,
+            "measurement_type": "measured_whole_device",
+        },
+    ]
+    memory_db._collections["emission_factors"] = [{
+        "_id": "test-factor",
+        "organization_id": organization_id,
+        "region": "TEST-REGION",
+        "grams_co2e_per_kwh": 675,
+        "effective_from": datetime(2025, 1, 1, tzinfo=timezone.utc),
+        "effective_to": None,
+        "source": "Test source",
+        "methodology": "Test methodology",
+    }]
+    params = {
+        "start": "2026-01-02T00:00:00Z",
+        "end": "2026-01-02T23:59:59.999Z",
+        "device_id": "device-1",
+        "department": "engineering",
+    }
+
+    energy = client.get("/api/analytics/energy", headers=headers, params=params)
+    assert energy.status_code == 200, energy.text
+    assert energy.json()["record_count"] == 1
+    assert energy.json()["measured_whole_device_kwh"] == pytest.approx(1.5)
+    assert energy.json()["available_departments"] == ["Engineering"]
+
+    devices = client.get("/api/analytics/devices", headers=headers, params=params)
+    assert devices.status_code == 200, devices.text
+    assert [item["device_id"] for item in devices.json()["devices"]] == ["device-1"]
+
+    carbon = client.get(
+        "/api/analytics/carbon",
+        headers=headers,
+        params={**params, "region": "TEST-REGION"},
+    )
+    assert carbon.status_code == 200, carbon.text
+    assert carbon.json()["measured_kg_co2e"] == pytest.approx(1.0125)
+    assert carbon.json()["by_department"] == [{
+        "department": "Engineering",
+        "measured_kg_co2e": pytest.approx(1.0125),
+        "estimated_kg_co2e": 0.0,
+    }]
 
 
 def test_xlsx_detects_and_previews_multiple_sheets(api):

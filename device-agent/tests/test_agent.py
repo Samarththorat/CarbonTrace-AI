@@ -1,16 +1,18 @@
 import json
 import os
+import tempfile
 import unittest
-from io import BytesIO
+from contextlib import redirect_stderr, redirect_stdout
+from io import BytesIO, StringIO
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 
+import carbontrace_agent.main as agent_main
 from carbontrace_agent.api_client import AgentApiClient
 from carbontrace_agent.collector import TelemetryCollector
 from carbontrace_agent.config import AgentConfig, validate_api_base_url
-from carbontrace_agent.retry import with_retries
 from carbontrace_agent.queue import TelemetryQueue
-import tempfile
+from carbontrace_agent.retry import with_retries
 
 
 class ConfigTests(unittest.TestCase):
@@ -179,6 +181,58 @@ class RetryTests(unittest.TestCase):
         with self.assertRaises(HTTPError):
             with_retries(operation, 4, 1, 4, sleep=sleep)
         sleep.assert_not_called()
+
+
+class EnrollmentOutputTests(unittest.TestCase):
+    class InteractiveOutput(StringIO):
+        def isatty(self):
+            return True
+
+    def setUp(self):
+        self.config = AgentConfig(
+            api_base_url="https://api.example.test",
+            enrollment_jwt="enrollment-jwt",
+            device_id="device-1",
+        )
+        self.result = {"device_id": "device-1", "agent_token": "sensitive-agent-token"}
+
+    def test_enrollment_hides_agent_token_by_default(self):
+        with_retries = Mock(return_value=self.result)
+        api_client = Mock()
+        output = StringIO()
+        with patch.object(agent_main, "with_retries", with_retries), patch.object(
+            agent_main, "AgentApiClient", api_client
+        ), redirect_stdout(output):
+            self.assertEqual(agent_main.run(self.config), 0)
+        self.assertIn("DEVICE_ID=device-1", output.getvalue())
+        self.assertNotIn("sensitive-agent-token", output.getvalue())
+
+    def test_enrollment_token_requires_explicit_opt_in(self):
+        with_retries = Mock(return_value=self.result)
+        api_client = Mock()
+        output = self.InteractiveOutput()
+        with patch.object(agent_main, "with_retries", with_retries), patch.object(
+            agent_main, "AgentApiClient", api_client
+        ), redirect_stdout(output):
+            self.assertEqual(agent_main.run(self.config, show_agent_token=True), 0)
+        self.assertIn("AGENT_TOKEN=sensitive-agent-token", output.getvalue())
+
+    def test_cli_refuses_to_show_token_when_stdout_is_redirected(self):
+        output = StringIO()
+        errors = StringIO()
+        from_env = Mock()
+        api_client = Mock()
+        with patch.object(agent_main, "AgentConfig") as agent_config, patch.object(
+            agent_main, "load_dotenv"
+        ), patch.object(agent_main, "configure_logging"), patch.object(
+            agent_main, "AgentApiClient", api_client
+        ), redirect_stdout(output), redirect_stderr(errors):
+            agent_config.from_env = from_env
+            from_env.return_value = self.config
+            self.assertEqual(agent_main.main(["--show-agent-token"]), 2)
+        from_env.assert_called_once_with()
+        api_client.assert_not_called()
+        self.assertIn("not an interactive terminal", errors.getvalue())
 
 
 class QueueTests(unittest.TestCase):

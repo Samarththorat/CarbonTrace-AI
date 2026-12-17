@@ -35,11 +35,21 @@ Set `API_BASE_URL` and `ENROLLMENT_JWT` (an admin/user JWT), then run:
 python -m carbontrace_agent.main
 ```
 
-Enrollment calls `POST /api/agent/register`. The agent prints the returned
-`DEVICE_ID` and `AGENT_TOKEN` once for operator configuration, then exits. Store
-the token using your operating system's secret-management facilities; the agent
-does not write tokens to files. Clear `ENROLLMENT_JWT`, configure the printed
-`DEVICE_ID` and `AGENT_TOKEN`, and run the agent again.
+Enrollment calls `POST /api/agent/register`. By default, the agent prints only
+the returned `DEVICE_ID`; it does not display the token. To retrieve a token,
+use `--show-agent-token` from a private interactive terminal:
+
+```powershell
+python -m carbontrace_agent.main --show-agent-token
+```
+
+The CLI refuses to display the token when stdout is redirected. If you already
+enrolled without the flag, set the printed `DEVICE_ID` and `ENROLLMENT_JWT`,
+then re-run enrollment with the flag; registering the same device rotates its
+token. Store the displayed token using the operating system's secret-management
+facilities, clear `ENROLLMENT_JWT`, and configure `DEVICE_ID` and `AGENT_TOKEN`
+for telemetry. Never use `--show-agent-token` in CI or where terminal output is
+captured.
 
 ## Run telemetry
 

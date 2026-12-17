@@ -171,7 +171,7 @@ def answer_from_organization_data(
     if "energy" in normalized and any(
         word in normalized
         for word in ("total", "consumption", "consume", "how much", "usage")
-    ):
+    ) and not any(word in normalized for word in ("increase", "increased", "rise", "trend")):
         energy = context["energy"]
         if energy["record_count"] == 0:
             return {
@@ -187,7 +187,10 @@ def answer_from_organization_data(
         )
         return {"answer": answer, "sources": sources}
 
-    if "carbon" in normalized or "emission" in normalized:
+    if (
+        ("carbon" in normalized or "emission" in normalized)
+        and not ("reduce" in normalized and ("carbon" in normalized or "footprint" in normalized))
+    ):
         carbon = context["carbon"]
         if carbon is None:
             answer = "Select a reporting region to calculate carbon emissions; no region-specific factor was assumed."

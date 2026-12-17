@@ -13,7 +13,7 @@ CarbonTrace AI is an enterprise sustainability intelligence platform for measuri
 - Development-only in-memory fallback, explicitly reported by health API
 - Backend endpoint/authentication test coverage
 
-> The dashboard is explicitly labeled as demo data. It must be replaced with imported or monitored data before use for reporting.
+The dashboard and analytics use organization-scoped API data. Missing inputs are shown as unavailable; they are not replaced with sample production metrics.
 
 ### Batch 1: import, analytics, and monitoring
 
@@ -29,7 +29,7 @@ Implemented API groups (all user routes require JWT authentication; agent teleme
 - `POST /api/agent/register`, `POST /api/agent/telemetry`, `GET /api/devices`, `GET /api/devices/{device_id}`, `GET /api/devices/{device_id}/telemetry`
 - `GET /api/analytics/energy|carbon|devices|applications|trends`; emission factors are managed at `/api/analytics/emission-factors`
 
-The React workspace includes import, source status, device, application, energy, and carbon screens connected to these endpoints. The existing top-level dashboard remains explicitly labeled demo data; it is not presented as imported company measurements. Cloud-provider connectors, regional factor catalogs, and department reporting integrations are not configured automatically.
+The React workspace includes import, source status, device, application, energy, and carbon screens connected to these endpoints. Cloud-provider connectors, regional factor catalogs, and department reporting integrations are not configured automatically.
 
 MongoDB collections used by Batch 1 are `uploaded_files`, `import_history`, `energy_records`, `devices`, `device_telemetry`, `application_records`, `carbon_records`, and `emission_factors`. Records and lookups are scoped by the authenticated organization; organization identifiers supplied by clients are not used to select a tenant. Uploads are limited to 8 MiB and 100,000 rows per worksheet. Confirming an import is explicit; rows with validation errors require an explicit partial-import choice.
 
@@ -68,6 +68,12 @@ The device agent now uses a bounded SQLite telemetry queue (`QUEUE_PATH`, `QUEUE
 
 Gemini exposes a protected provider-status endpoint and remains disabled unless sharing is explicitly enabled with a server-side key. AWS, Azure, and GCP provider modules provide connection status and resource interfaces without live SDK discovery or fabricated measurements.
 
+### Phase 4: end-to-end verification and hardening
+
+The legacy dashboard endpoint now derives its values from authenticated organization records and returns unavailable values when the required calculation inputs are missing. Trusted reverse proxies must be explicitly listed in `TRUSTED_PROXY_IPS`; untrusted forwarded headers do not determine the rate-limit client address. Mongo persistence tests only run against an explicitly configured local database whose name contains `test`.
+
+The Playwright workflow uses a separate in-memory backend and synthetic CSV/XLSX data. It exercises registration/login, protected routes, imports and duplicate handling, analytics, insights, recommendations, grounded assistant responses, PDF downloads, responsive navigation, themes, and error states. It does not write to MongoDB or verify production Mongo persistence. See [docs/TESTING.md](./docs/TESTING.md) and [PHASE4_COMPLETION_REPORT.md](./PHASE4_COMPLETION_REPORT.md) for commands, evidence, and limitations.
+
 Production Docker artifacts are provided:
 
 - `backend/Dockerfile`
@@ -77,7 +83,7 @@ Production Docker artifacts are provided:
 - `backend/.env.production.example`
 - `frontend/nginx.conf`
 
-Docker builds could not be executed on this workstation because Docker is not installed. Browser and live provider verification remain pending when their prerequisites are available.
+Docker builds and live cloud/Gemini provider calls were not performed during Phase 4. Browser workflows were run against the isolated in-memory test app; live production behavior remains subject to deployment verification.
 
 ## Run locally on Windows
 
@@ -103,12 +109,6 @@ npm run dev
 
 Open `http://localhost:5173`.
 
-### Windows Application Control requirement for the frontend
-
-The frontend's Vite 5.4.19 build tool depends on Rollup 4.71.1 and its Windows x64 native module, `@rollup/rollup-win32-x64-msvc` (4.71.1). On this workstation, Windows Application Control has blocked loading `rollup.win32-x64-msvc.node` from `frontend\node_modules`. Vite cannot start until the organization's administrator approves this specific dependency/binary under its policy. Do not disable or bypass Application Control. The backend can be used and tested independently while approval is pending.
-
-Once an administrator has approved the dependency under organizational policy, verify the frontend from a project terminal with `cd .\frontend`, `npm install`, and `npm run dev`. No Vite startup/build attempt was used to validate the current frontend changes because the native dependency remains blocked.
-
 ## Device agent
 
 The agent is a separate Python program. Run it on Windows after the backend is reachable:
@@ -121,7 +121,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-For enrollment, set `API_BASE_URL` to `http://127.0.0.1:8000` for local development (HTTPS is required for non-local hosts), set `ENROLLMENT_JWT` to an authorized CarbonTrace JWT, then run `python -m carbontrace_agent.main`. Copy the one-time `DEVICE_ID` and `AGENT_TOKEN` output to a secure local secret store, remove `ENROLLMENT_JWT`, and configure those two values for monitoring. Run the same command again to start periodic collection. `INTERVAL_SECONDS`, `MAX_PROCESSES`, `MAX_RETRIES`, `RETRY_BASE_SECONDS`, and `RETRY_MAX_SECONDS` control sampling and bounded retry behavior. See [device-agent/README.md](./device-agent/README.md) for all settings and tests.
+For enrollment, set `API_BASE_URL` to `http://127.0.0.1:8000` for local development (HTTPS is required for non-local hosts), set `ENROLLMENT_JWT` to an authorized CarbonTrace JWT, then run `python -m carbontrace_agent.main`. The agent prints the device ID but hides its token by default. To display the token, use `--show-agent-token` in a private interactive terminal only; the CLI refuses when stdout is redirected. Store it in an operating-system secret store, remove `ENROLLMENT_JWT`, and configure the device credentials for monitoring. See [device-agent/README.md](./device-agent/README.md) for enrollment steps and settings.
 
 Run the agent unit tests with `python -m unittest discover -s tests -v` from `device-agent`. Temporary outages are retried with bounded exponential backoff; telemetry samples are not queued indefinitely and can be missed if an outage exceeds the retry window. Collection failures are logged and the next sampling interval continues.
 
@@ -138,6 +138,8 @@ Only when `ENVIRONMENT=development`, an unavailable MongoDB causes authenticatio
 - `MONGODB_URI`: MongoDB connection URI
 - `MONGODB_DB`: database name
 - `CORS_ORIGINS`: comma-separated frontend origins
+- `TRUSTED_PROXY_IPS`: optional comma-separated IP addresses/CIDR ranges of trusted reverse proxies; do not use `0.0.0.0/0` or `::/0`
+- `RATE_LIMIT_AUTH_PER_MINUTE`, `RATE_LIMIT_UPLOAD_PER_MINUTE`, `RATE_LIMIT_AGENT_PER_MINUTE`: per-process rate limits
 - `GEMINI_API_KEY`: optional Gemini key; never put this value in frontend configuration
 - `GEMINI_MODEL`: Gemini model identifier (default `gemini-2.5-flash`)
 - `GEMINI_DATA_SHARING_ENABLED`: must be explicitly set to `true` to permit Gemini requests; defaults to `false`
@@ -149,6 +151,19 @@ cd .\backend
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe -m pytest -q
 ```
+
+```powershell
+cd .\frontend
+npm ci
+npm run lint
+npm run build
+npm test
+npx playwright install chromium
+$env:CARBONTRACE_E2E_PYTHON = "..\backend\.venv\Scripts\python.exe"
+npm run test:e2e
+```
+
+The browser suite uses a disposable in-memory backend and does not verify MongoDB persistence. For its exact setup and the local-test-database safety guard, see [docs/TESTING.md](./docs/TESTING.md).
 
 Dashboard API access requires a valid bearer token. Register or log in through `/api/auth/register` or `/api/auth/login` and provide the returned access token.
 

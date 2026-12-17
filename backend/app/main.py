@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from pymongo.errors import PyMongoError
 from collections import defaultdict, deque
+from ipaddress import ip_address
 import time
 
 from app.api import assistant, agent, analytics, auth, cloud, dashboard, investigations, optimization, recommendations, uploads
@@ -13,6 +14,29 @@ from app.database.users import StorageUnavailableError
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
+
+
+def _client_ip_for_rate_limit(request) -> str:
+    peer = request.client.host if request.client else "unknown"
+    try:
+        peer_address = ip_address(peer)
+    except ValueError:
+        return peer
+
+    trusted_networks = settings.trusted_proxy_networks
+    if not any(peer_address in network for network in trusted_networks):
+        return str(peer_address)
+
+    chain = []
+    for candidate in request.headers.get("x-forwarded-for", "").split(","):
+        try:
+            chain.append(ip_address(candidate.strip()))
+        except ValueError:
+            continue
+    chain.append(peer_address)
+    while chain and any(chain[-1] in network for network in trusted_networks):
+        chain.pop()
+    return str(chain[-1] if chain else peer_address)
 
 
 class SensitiveEndpointRateLimitMiddleware(BaseHTTPMiddleware):
@@ -38,8 +62,7 @@ class SensitiveEndpointRateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         now = time.monotonic()
-        forwarded = request.headers.get("x-forwarded-for")
-        client_ip = (forwarded.split(",")[0].strip() if forwarded else request.client.host if request.client else "unknown")
+        client_ip = _client_ip_for_rate_limit(request)
         bucket_key = f"{client_ip}|{request.url.path}"
         bucket = self._buckets[bucket_key]
         cutoff = now - 60

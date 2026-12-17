@@ -34,7 +34,7 @@ export default function Login() {
             <h2>Welcome back</h2>
             <p>Sign in to monitor your organization's footprint.</p>
           </div>
-          {error && <div className="alert alert-danger py-2">{error}</div>}
+          {error && <div className="alert alert-danger py-2" role="alert">{error}</div>}
           <form onSubmit={submit}>
             <label>Email address<input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
             <label>Password<input type="password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
