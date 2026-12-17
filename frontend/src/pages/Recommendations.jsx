@@ -21,7 +21,23 @@ export default function Recommendations() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    api.get("/recommendations", { params: { limit: 100 } })
+      .then(({ data }) => {
+        if (active) {
+          setItems(data.recommendations);
+          setError("");
+        }
+      })
+      .catch(() => {
+        if (active) setError("Recommendations could not be loaded.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   async function generate() {
     setWorking(true);

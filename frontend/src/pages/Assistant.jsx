@@ -24,7 +24,23 @@ export default function Assistant() {
     }
   }, []);
 
-  useEffect(() => { loadHistory(); }, [loadHistory]);
+  useEffect(() => {
+    let active = true;
+    api.get("/assistant/conversations")
+      .then(({ data }) => {
+        if (active) {
+          setHistory(data.conversations);
+          setError("");
+        }
+      })
+      .catch(() => {
+        if (active) setError("Assistant conversation history could not be loaded.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   async function openConversation(id) {
     try {

@@ -33,7 +33,29 @@ export default function Optimization() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      api.get("/green-score"),
+      api.get("/green-score/history"),
+      api.get("/simulations"),
+    ])
+      .then(([current, scoreHistory, simulationHistory]) => {
+        if (active) {
+          setScore(current.data);
+          setHistory(scoreHistory.data.snapshots);
+          setSimulations(simulationHistory.data.simulations);
+          setError("");
+        }
+      })
+      .catch(() => {
+        if (active) setError("Optimization data could not be loaded.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   async function saveScore() {
     setWorking(true);

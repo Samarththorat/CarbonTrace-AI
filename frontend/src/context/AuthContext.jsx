@@ -1,11 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import api from "../services/api";
-
-const AuthContext = createContext(null);
+import { AuthContext } from "./auth-context";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem("carbontrace_token")));
   const [sessionError, setSessionError] = useState("");
 
   const recoverSession = useCallback(async () => {
@@ -35,8 +34,26 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    recoverSession();
-  }, [recoverSession]);
+    if (!localStorage.getItem("carbontrace_token")) return undefined;
+    let active = true;
+    api.get("/auth/me")
+      .then(({ data }) => {
+        if (active) setUser(data);
+      })
+      .catch((error) => {
+        if (!active) return;
+        if (error.response?.status === 401) {
+          localStorage.removeItem("carbontrace_token");
+          setUser(null);
+        } else {
+          setSessionError("Unable to verify your session. Check your connection and try again.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   const login = async (credentials) => {
     const { data } = await api.post("/auth/login", credentials);
@@ -63,8 +80,4 @@ export function AuthProvider({ children }) {
     [user, loading, sessionError, recoverSession],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth() {
-  return useContext(AuthContext);
 }

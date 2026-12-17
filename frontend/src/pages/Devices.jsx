@@ -20,7 +20,23 @@ export default function Devices() {
     setDevices(deviceResponse.data.devices);
     setAnalytics(analyticsResponse.data.devices);
   };
-  useEffect(() => { refresh().catch(() => setError("Device information could not be loaded.")); }, []);
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      api.get("/devices"),
+      api.get("/analytics/devices"),
+    ])
+      .then(([deviceResponse, analyticsResponse]) => {
+        if (active) {
+          setDevices(deviceResponse.data.devices);
+          setAnalytics(analyticsResponse.data.devices);
+        }
+      })
+      .catch(() => {
+        if (active) setError("Device information could not be loaded.");
+      });
+    return () => { active = false; };
+  }, []);
 
   const register = async (event) => {
     event.preventDefault();

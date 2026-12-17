@@ -23,7 +23,23 @@ export default function Reports() {
       setLoading(false);
     }
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    api.get("/reports")
+      .then(({ data }) => {
+        if (active) {
+          setReports(data.reports);
+          setError("");
+        }
+      })
+      .catch(() => {
+        if (active) setError("Report history could not be loaded.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   async function create(event) {
     event.preventDefault();

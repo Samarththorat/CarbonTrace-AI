@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 import {
   Activity, BarChart, BoxArrowRight, ChatDots, Cpu, Database, FileEarmarkPdf, Leaf, Lightbulb, Moon, Search, Sliders, Speedometer2, Sun, Upload
 } from "react-bootstrap-icons";

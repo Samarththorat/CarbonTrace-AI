@@ -22,7 +22,23 @@ export default function Investigations() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    api.get("/investigations", { params: { limit: 100 } })
+      .then(({ data }) => {
+        if (active) {
+          setItems(data.investigations);
+          setError("");
+        }
+      })
+      .catch(() => {
+        if (active) setError("Investigation records could not be loaded.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   async function detect() {
     setWorking(true);
