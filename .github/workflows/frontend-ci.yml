@@ -1,0 +1,109 @@
+name: Frontend CI
+
+on:
+  push:
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-ci.yml"
+  pull_request:
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Lint and build frontend
+    runs-on: ubuntu-22.04
+    environment:
+      name: frontend-build-approved
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Record Node.js and npm versions
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          { node --version; npm --version; } 2>&1 | tee ci-logs/toolchain.log
+
+      - name: Install locked dependencies
+        run: |
+          set -o pipefail
+          npm ci 2>&1 | tee ci-logs/npm-ci.log
+
+      - name: Lint frontend
+        run: |
+          set -o pipefail
+          npm run lint 2>&1 | tee ci-logs/lint.log
+
+      - name: Build production frontend
+        env:
+          VITE_API_URL: /api
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee ci-logs/build.log
+
+      - name: Verify generated assets
+        run: |
+          set -o pipefail
+          test -d dist
+          test -s dist/index.html
+          node --input-type=module - <<'NODE' 2>&1 | tee ci-logs/dist-validation.log
+          import { existsSync, readFileSync, statSync } from "node:fs";
+          import { resolve, sep } from "node:path";
+
+          const distRoot = resolve("dist");
+          const html = readFileSync(resolve(distRoot, "index.html"), "utf8");
+          const assets = [...html.matchAll(
+            /(?:src|href)\s*=\s*(["'])(\/[^"'?#]+\.(js|css))(?:[?#][^"']*)?\1/gi,
+          )].map((match) => ({
+            path: match[2],
+            type: match[3].toLowerCase(),
+          }));
+
+          for (const type of ["js", "css"]) {
+            if (!assets.some((asset) => asset.type === type)) {
+              throw new Error(`No root-relative ${type.toUpperCase()} asset found in dist/index.html`);
+            }
+          }
+
+          for (const asset of assets) {
+            const file = resolve(distRoot, `.${asset.path}`);
+            if (!file.startsWith(`${distRoot}${sep}`) || !existsSync(file) || !statSync(file).isFile()) {
+              throw new Error(`Missing generated asset: ${asset.path}`);
+            }
+            console.log(`Verified ${asset.path}`);
+          }
+          NODE
+          set -o pipefail
+          find dist -type f -print | sort | tee ci-logs/dist-files.log
+
+      - name: Upload CI logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-ci-logs
+          path: frontend/ci-logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload production assets
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist/
+          if-no-files-found: error
+          retention-days: 14

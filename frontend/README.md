@@ -1,16 +1,38 @@
-# React + Vite
+# CarbonTrace AI frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The frontend is a React application built with Vite. Its API base URL is selected at build/start time with `VITE_API_URL`:
 
-Currently, two official plugins are available:
+- Development (`npm run dev`): `frontend/.env.development` points to `http://localhost:8000/api`.
+- Production (`npm run build`): `frontend/.env.production` uses the same-origin `/api` path, which Nginx proxies to the backend.
+- An environment variable supplied by the approved build environment takes precedence over these files.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+`VITE_*` variables are embedded in the browser bundle and are public. Use them only for non-secret configuration such as an API URL. Never put signing keys, credentials, or other backend secrets in a frontend environment file or build argument. Local `.env.local` overrides are ignored by Git.
 
-## React Compiler
+## Local development
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+From the repository root, start the backend separately, then run:
 
-## Expanding the Oxlint configuration
+```powershell
+cd .\frontend
+npm ci
+npm run dev
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Approved production build
+
+Run these commands only in an administrator-approved build environment where the required Node.js/native dependencies are permitted by policy. From the repository root:
+
+```powershell
+cd .\frontend
+npm ci
+$env:VITE_API_URL = "/api"
+npm run build
+```
+
+The generated static site is written to `frontend/dist`. To build the production Docker image from the repository root instead:
+
+```powershell
+docker build --build-arg VITE_API_URL=/api -t carbontrace-frontend:approved .\frontend
+```
+
+The image serves the SPA through Nginx, falls back to `index.html` for client-side routes, and proxies `/api/` requests to the `backend:8000` service.

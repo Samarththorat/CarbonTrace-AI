@@ -18,8 +18,16 @@ const Optimization = lazy(() => import("./pages/Optimization"));
 const Reports = lazy(() => import("./pages/Reports"));
 
 function ProtectedRoute({ children }) {
-  const { user, loading } = useAuth();
+  const { user, loading, sessionError, recoverSession } = useAuth();
   if (loading) return <div className="app-loading">Loading...</div>;
+  if (sessionError) {
+    return (
+      <div className="app-loading" role="alert">
+        <p>{sessionError}</p>
+        <button className="secondary-button" onClick={recoverSession}>Retry session check</button>
+      </div>
+    );
+  }
   return user ? children : <Navigate to="/login" replace />;
 }
 
@@ -28,8 +36,16 @@ function RouteLoading() {
 }
 
 function PublicRoute({ children }) {
-  const { user, loading } = useAuth();
+  const { user, loading, sessionError, recoverSession } = useAuth();
   if (loading) return <div className="app-loading">Loading...</div>;
+  if (sessionError) {
+    return (
+      <div className="app-loading" role="alert">
+        <p>{sessionError}</p>
+        <button className="secondary-button" onClick={recoverSession}>Retry session check</button>
+      </div>
+    );
+  }
   return user ? <Navigate to="/dashboard" replace /> : children;
 }
 
